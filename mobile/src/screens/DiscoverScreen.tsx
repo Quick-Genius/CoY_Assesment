@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { fetchFeed, fetchMatches, submitSwipe } from '../api';
+import { fetchFeed, fetchMatches, resetLocalDemo, submitSwipe } from '../api';
 import { CoyBox } from '../components/CoyBox';
 import { MatchesView } from '../components/MatchesView';
 import { MatchModal } from '../components/MatchModal';
@@ -245,6 +245,17 @@ export function DiscoverScreen() {
                   View Matches ({matches.length})
                 </Text>
               </CoyBox>
+            </Pressable>
+            <Pressable
+              style={({ pressed }) => [styles.resetLink, pressed && styles.pressed]}
+              onPress={async () => {
+                await resetLocalDemo();
+                await loadInitialData();
+              }}
+            >
+              <Text maxFontSizeMultiplier={1.15} style={styles.resetLinkText}>
+                Reset deck
+              </Text>
             </Pressable>
           </CoyBox>
         </View>
@@ -519,6 +530,16 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.extraBold,
     color: COLORS.ink,
     fontSize: 15,
+  },
+  resetLink: {
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+  },
+  resetLinkText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    color: COLORS.ink,
+    textDecorationLine: 'underline',
   },
   pressed: {
     opacity: 0.88,

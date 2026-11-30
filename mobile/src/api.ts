@@ -1,20 +1,26 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import {
+  localGetFeed,
+  localGetMatches,
+  localRecordSwipe,
+  localResetStore,
+} from './localStore';
 import type {
   FeedResponse,
   MatchesResponse,
-  Profile,
   MatchProfile,
+  Profile,
   SwipeDirection,
   SwipeResponse,
 } from './types';
 
 const API_PORT = 3001;
 const REQUEST_TIMEOUT_MS = 3500;
+const USE_REMOTE_API = process.env.EXPO_PUBLIC_USE_REMOTE_API === 'true';
 
 /**
- * Resolve candidate backend base URLs across iOS Simulator, Android Emulator,
- * physical devices (USB adb reverse + Wi-Fi LAN), and Expo Web.
+ * Resolve candidate remote backend base URLs when EXPO_PUBLIC_USE_REMOTE_API=true.
  */
 function getCandidateBaseUrls(): string[] {
   const candidates: string[] = [];
@@ -33,12 +39,10 @@ function getCandidateBaseUrls(): string[] {
   }
 
   if (Platform.OS === 'android') {
-    // Works on physical Android over `adb reverse tcp:3001 tcp:3001`
     candidates.push(`http://127.0.0.1:${API_PORT}`);
     if (envUrl) {
       candidates.push(envUrl);
     }
-    // Standard Android Emulator host loopback
     candidates.push(`http://10.0.2.2:${API_PORT}`);
   } else {
     if (envUrl) {
@@ -48,10 +52,6 @@ function getCandidateBaseUrls(): string[] {
   }
 
   return [...new Set(candidates)];
-}
-
-export function getApiBaseUrl(): string {
-  return getCandidateBaseUrls()[0];
 }
 
 let resolvedBaseUrl: string | null = null;
@@ -73,16 +73,17 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
   }
 }
 
-async function fetchWithFallback(path: string, init?: RequestInit): Promise<Response> {
+async function requestRemoteJson<T>(path: string, init?: RequestInit): Promise<T> {
   const candidates = resolvedBaseUrl
     ? [resolvedBaseUrl, ...getCandidateBaseUrls().filter((u) => u !== resolvedBaseUrl)]
     : getCandidateBaseUrls();
 
+  let response: Response | null = null;
   for (const baseUrl of candidates) {
     try {
-      const response = await fetchWithTimeout(`${baseUrl}${path}`, init);
+      response = await fetchWithTimeout(`${baseUrl}${path}`, init);
       resolvedBaseUrl = baseUrl;
-      return response;
+      break;
     } catch {
       if (resolvedBaseUrl === baseUrl) {
         resolvedBaseUrl = null;
@@ -90,13 +91,10 @@ async function fetchWithFallback(path: string, init?: RequestInit): Promise<Resp
     }
   }
 
-  throw new Error(
-    'Cannot reach Coy backend. Connect to the same Wi-Fi as your Mac or plug in USB.',
-  );
-}
+  if (!response) {
+    throw new Error('Remote backend unreachable');
+  }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetchWithFallback(path, init);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message =
@@ -113,21 +111,34 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function fetchFeed(): Promise<Profile[]> {
-  const data = await requestJson<FeedResponse>('/feed');
-  return data.profiles;
+  if (USE_REMOTE_API) {
+    const data = await requestRemoteJson<FeedResponse>('/feed');
+    return data.profiles;
+  }
+  return localGetFeed();
 }
 
 export async function submitSwipe(
   profileId: string,
   direction: SwipeDirection,
 ): Promise<SwipeResponse> {
-  return requestJson<SwipeResponse>('/swipe', {
-    method: 'POST',
-    body: JSON.stringify({ profileId, direction }),
-  });
+  if (USE_REMOTE_API) {
+    return requestRemoteJson<SwipeResponse>('/swipe', {
+      method: 'POST',
+      body: JSON.stringify({ profileId, direction }),
+    });
+  }
+  return localRecordSwipe(profileId, direction);
 }
 
 export async function fetchMatches(): Promise<MatchProfile[]> {
-  const data = await requestJson<MatchesResponse>('/matches');
-  return data.matches;
+  if (USE_REMOTE_API) {
+    const data = await requestRemoteJson<MatchesResponse>('/matches');
+    return data.matches;
+  }
+  return localGetMatches();
+}
+
+export async function resetLocalDemo(): Promise<void> {
+  await localResetStore();
 }
